@@ -14,8 +14,10 @@ jobs:
       - run: bash sample/build.sh "$PWD/out"
       - name: run the plugin
         run: |
-          time vol -q -p plugins -s out/symbols -f out/sample.elf -r json linux.agent_asks.AgentAsks > out/result.json
-          vol -q -p plugins -s out/symbols -f out/sample.elf linux.agent_asks.AgentAsks | tee out/result.txt
+          run() { vol -q -p plugins -s out/symbols -f out/sample.elf -r "$1" linux.agent_asks.AgentAsks > "out/result.$2"; }
+          run quick txt & text=$!
+          time run json json
+          wait $text; cat out/result.txt
           python sample/check.py out/result.json
       - if: always()
         run: cd out && rm -f *.img user-data meta-data && (xz -T0 -1 sample.elf || true); ls -lh
