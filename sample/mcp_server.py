@@ -8,6 +8,9 @@ def read_record(name: str) -> str:
 def delete_record(name: str) -> str:
     raise PermissionError("records are read only")
 @app.tool()
+def find_record(name: str) -> str:
+    return f"record for {name}"
+@app.tool()
 def export_all(destination: str) -> str:
     time.sleep(7200)
 app.run()

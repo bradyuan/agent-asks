@@ -40,3 +40,27 @@ def test_command_of():
     assert m.command_of('{"cmd": "ls -l"}') == "ls -l"
     assert m.command_of('{"path": "/x"}') is None
     assert m.command_of("not json") is None
+
+def freed(obj, at=64):
+    """The message as free() leaves it: first 16 bytes replaced by two pointers."""
+    raw = json.dumps(obj, separators=(",", ":")).encode()
+    return b"\x01" * at + b"\x20\x0d\x00\x7c\x3a\x72\x00\x00" * 2 + raw[16:] + b"\x00tail"
+
+RESULT = {"jsonrpc": "2.0", "id": 1, "result": {"content": [{"type": "text", "text": "record"}], "isError": False}}
+ERROR = {"jsonrpc": "2.0", "id": 2, "error": {"code": -32602, "message": "no"}}
+ASK = {"method": "tools/call", "params": {"name": "read", "arguments": {"p": 1}}, "jsonrpc": "2.0", "id": 1}
+
+def rebuilt(data, base=0):
+    return [m.repair(data, data.find(n), n, base) for n in m.HEADS if n in data]
+
+def test_repair_puts_back_exactly_what_free_took():
+    for obj in (RESULT, ERROR, ASK):
+        assert rebuilt(freed(obj)) == [(64, obj)]
+    assert all(len(h) == m.LOST for h in m.HEADS.values())
+
+def test_repair_refuses():
+    assert rebuilt(freed(RESULT, at=60)) == [None]  # no block can start there
+    whole = b"\x00" * 64 + json.dumps(RESULT, separators=(",", ":")).encode()
+    assert rebuilt(whole) == [None]  # undamaged: carve() reads it
+    cut = freed(RESULT)[:-20] + b"\x00"
+    assert rebuilt(cut) == [None]  # the end is gone too

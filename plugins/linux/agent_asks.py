@@ -32,6 +32,16 @@ MARKERS = (
 # V8 stores a string as UTF-16 when any character falls outside Latin-1
 NEEDLES = [m.encode() for m in MARKERS] + [m.encode("utf-16-le") for m in MARKERS]
 
+# glibc's free() writes two list pointers over the first 16 bytes of a block and
+# leaves the rest. For an MCP message sent as its own line, those 16 bytes are
+# fixed text, so they can be put back: needle that survives -> the text lost.
+LOST = 16
+HEADS = {
+    b'"result":{"content":': b'{"jsonrpc":"2.0"',
+    b'"error":{"code":': b'{"jsonrpc":"2.0"',
+    b'/call","params":{': b'{"method":"tools',
+}
+
 WINDOW = 64 * 1024
 MAX_BRACES = 48
 _decoder = json.JSONDecoder()
@@ -183,6 +193,29 @@ def carve(data: bytes, hit: int, wide: bool) -> Optional[Tuple[int, dict]]:
     return None
 
 
+def repair(data: bytes, hit: int, needle: bytes, base: int) -> Optional[Tuple[int, dict]]:
+    """Rebuilds an MCP message whose first 16 bytes were overwritten by free().
+
+    Accepts it only where a freed block could start (16-byte aligned address) and
+    only when the rest of the message is still valid JSON."""
+    head = HEADS[needle]
+    if needle.startswith(b"/call"):
+        rest = hit
+    else:  # the request ID sits between the lost text and the needle
+        rest = data.rfind(b',"id":', max(0, hit - 128), hit)
+    start = rest - LOST
+    if rest < 0 or start < 0 or (base + start) % LOST or data[start:rest] == head:
+        return None
+    end = data.find(b"\x00", rest)
+    text = (head + data[rest : end if end >= 0 else len(data)]).decode("utf-8", "replace")
+    try:
+        obj, _ = _decoder.raw_decode(text)
+    except (ValueError, RecursionError):
+        return None
+    calls, results = classify(obj)
+    return (start, obj) if calls or results else None
+
+
 def command_of(arguments: str) -> Optional[str]:
     """Pulls the shell command out of a call's arguments, if it has one."""
     try:
@@ -233,6 +266,12 @@ class AgentAsks(interfaces.plugins.PluginInterface):
                 description="Only show calls whose tool or arguments match this regex",
                 optional=True,
             ),
+            requirements.BooleanRequirement(
+                name="no-repair",
+                description="Skip messages whose first 16 bytes were lost to free()",
+                optional=True,
+                default=False,
+            ),
         ]
 
     @staticmethod
@@ -252,8 +291,8 @@ class AgentAsks(interfaces.plugins.PluginInterface):
     @classmethod
     def scan_task(
         cls, context: interfaces.context.ContextInterface, task
-    ) -> Iterable[Tuple[int, dict]]:
-        """Yields (virtual address, JSON object) for each message in a process."""
+    ) -> Iterable[Tuple[int, dict, bool]]:
+        """Yields (virtual address, JSON object, repaired) for each message."""
         try:
             layer_name = task.add_process_layer()
         except exceptions.InvalidAddressException:
@@ -264,17 +303,21 @@ class AgentAsks(interfaces.plugins.PluginInterface):
         seen = set()
         for hit, needle in layer.scan(
             context=context,
-            scanner=scanners.MultiStringScanner(NEEDLES),
+            scanner=scanners.MultiStringScanner(NEEDLES + list(HEADS)),
             sections=list(task.get_process_memory_sections()),
         ):
             base = max(0, hit - WINDOW)
             data = layer.read(base, 2 * WINDOW, pad=True)
-            found = carve(data, hit - base, needle[1:2] == b"\x00")
+            rebuilt = needle in HEADS
+            if rebuilt:
+                found = repair(data, hit - base, needle, base)
+            else:
+                found = carve(data, hit - base, needle[1:2] == b"\x00")
             if found is None:
                 vollog.debug(f"No whole message around {hit:#x}")
             elif base + found[0] not in seen:
                 seen.add(base + found[0])
-                yield base + found[0], found[1]
+                yield base + found[0], found[1], rebuilt
 
     def _generator(self):
         kernel = self.config["kernel"]
@@ -309,12 +352,19 @@ class AgentAsks(interfaces.plugins.PluginInterface):
                 continue
             calls: Dict[Call, List[int]] = {}
             results: Dict[Tuple[str, str], Result] = {}
-            for address, obj in self.scan_task(self.context, task):
+            whole = set()  # requests and results seen at least once undamaged
+            for address, obj, rebuilt in self.scan_task(self.context, task):
+                if rebuilt and self.config.get("no-repair"):
+                    continue
                 new_calls, new_results = classify(obj)
+                if not rebuilt:
+                    whole.update(new_calls + new_results)
                 for call in new_calls:
                     calls.setdefault(call, []).append(address)
                 for result in new_results:
-                    results[(result.protocol, result.call_id)] = result
+                    key = (result.protocol, result.call_id)
+                    if not (rebuilt and key in results):  # prefer an undamaged copy
+                        results[key] = result
 
             # A stream announces a call with empty arguments before the full one
             full = {(c.protocol, c.call_id) for c in calls if c.arguments not in ("{}", "")}
@@ -330,6 +380,11 @@ class AgentAsks(interfaces.plugins.PluginInterface):
                     state = "ERROR"
                 else:
                     state = "RETURNED"
+                fixed = [
+                    name
+                    for name, item in (("request", call), ("result", result))
+                    if item is not None and item not in whole
+                ]
                 command = command_of(call.arguments)
                 live = running(pid, command) if command else None
                 yield 0, (
@@ -344,6 +399,7 @@ class AgentAsks(interfaces.plugins.PluginInterface):
                     result.text if result else renderers.NotAvailableValue(),
                     len(addresses),
                     format_hints.Hex(min(addresses)),
+                    "+".join(fixed) or renderers.NotAvailableValue(),
                 )
 
     def run(self) -> renderers.TreeGrid:
@@ -360,6 +416,7 @@ class AgentAsks(interfaces.plugins.PluginInterface):
                 ("Answer", str),
                 ("Copies", int),
                 ("Address", format_hints.Hex),
+                ("Repaired", str),
             ],
             self._generator(),
         )
