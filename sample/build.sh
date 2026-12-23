@@ -16,7 +16,7 @@ qemu-img resize disk.img +4G
     echo "- {path: /opt/sample/$f, permissions: '0755', encoding: b64, content: $(base64 -w0 "$here/$f")}"; done
   echo 'runcmd: [[bash, /opt/sample/guest.sh]]'; } > user-data
 echo 'instance-id: sample' > meta-data; cloud-localds seed.img user-data meta-data
-sudo qemu-system-x86_64 -enable-kvm -cpu host -smp 2 -m 1536 -display none -drive file=disk.img,if=virtio -drive file=seed.img,if=virtio,format=raw \
+sudo qemu-system-x86_64 -enable-kvm -cpu host,la57=off -smp 2 -m 1536 -display none -drive file=disk.img,if=virtio -drive file=seed.img,if=virtio,format=raw \
   -nic user,model=virtio-net-pci -serial file:serial.log -monitor unix:mon.sock,server,nowait -daemonize
 for i in $(seq 60); do sudo grep -q SAMPLE-READY serial.log && break; sleep 5; done
 sudo chown "$USER" serial.log; tail -n 130 serial.log; sudo grep -q SAMPLE-READY serial.log

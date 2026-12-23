@@ -12,6 +12,7 @@ jobs:
       - run: bash sample/build.sh "$PWD/out"
       - name: run the plugin
         run: |
+          vol -q -s out/symbols -f out/sample.elf linux.pslist.PsList | tail -5  # empty here means a bad image, not a bad plugin
           run() { vol -q -p plugins -s out/symbols -f out/sample.elf -r "$1" linux.agent_asks.AgentAsks > "out/result.$2"; }
           run quick txt & text=$!
           time run json json

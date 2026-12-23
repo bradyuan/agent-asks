@@ -16,6 +16,8 @@ An AI model never runs a command itself. It sends a request, and the program aro
 
 It reads four message formats: Anthropic Messages, OpenAI Responses, OpenAI Chat Completions, and MCP `tools/call`. Each is searched as UTF-8 and as UTF-16, the two-byte form JavaScript engines use for some strings.
 
+> **Status, 2026-12-23:** not yet shown to work on a real image. The message parser passes its unit tests. On the first sample image Volatility's own `linux.pslist` returned nothing either, so the plugin had no processes to read. The sample build is being fixed.
+
 ## Use
 
 ```
@@ -42,7 +44,7 @@ The model is a script (`sample/mock_model.py`), so the sample needs no API key a
 - **OpenAI formats have no error field**, so a command that failed still shows `RETURNED`. Read the answer.
 - MCP IDs are small numbers that restart with each session. If one process holds two sessions, a request can be paired with the other session's result.
 - Compressed messages, and JSON escaped inside another string, are not found.
-- Tested on one x86-64 Ubuntu 24.04 image, with the clients above. Volatility 3 has no ARM64 Linux support yet. Windows and macOS are not covered.
+- The sample is one x86-64 Ubuntu 24.04 image. Volatility 3 has no ARM64 Linux support yet. Windows and macOS are not covered.
 
 ## Related work
 
