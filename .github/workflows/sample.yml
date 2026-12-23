@@ -7,8 +7,6 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with: {go-version: stable, cache: false}
       - run: sudo apt-get update -q && sudo apt-get install -yq qemu-system-x86 qemu-utils cloud-image-utils socat && pip install -q volatility3==2.28.2 pytest
       - run: python -m pytest -q tests
       - run: bash sample/build.sh "$PWD/out"
@@ -19,6 +17,8 @@ jobs:
           time run json json
           wait $text; cat out/result.txt
           python sample/check.py out/result.json
+      - if: always()
+        run: tr -d '\r' < out/serial.log | grep -aE "SAMPLE|rror|codex|^\+" | tail -60
       - if: always()
         run: cd out && rm -f *.img user-data meta-data && (xz -T0 -1 sample.elf || true); ls -lh
       - if: always()

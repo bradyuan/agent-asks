@@ -4,7 +4,7 @@ exec > /dev/ttyS0 2>&1
 set -x
 cd /opt/sample
 apt-get update -q; apt-get install -yq python3-venv
-python3 -m venv /opt/v; /opt/v/bin/pip -q install anthropic mcp
+python3 -m venv /opt/v; /opt/v/bin/pip -q install anthropic "mcp<2"
 curl -sL https://github.com/openai/codex/releases/latest/download/codex-x86_64-unknown-linux-musl.tar.gz | tar xz -C /usr/local/bin
 mv /usr/local/bin/codex-x86_64-unknown-linux-musl /usr/local/bin/codex; codex --version
 /opt/v/bin/pip freeze | grep -iE '^(anthropic|mcp)='
