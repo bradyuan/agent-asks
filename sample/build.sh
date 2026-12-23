@@ -19,8 +19,8 @@ echo 'instance-id: sample' > meta-data; cloud-localds seed.img user-data meta-da
 sudo qemu-system-x86_64 -enable-kvm -cpu host -smp 2 -m 1536 -display none -drive file=disk.img,if=virtio -drive file=seed.img,if=virtio,format=raw \
   -nic user,model=virtio-net-pci -serial file:serial.log -monitor unix:mon.sock,server,nowait -daemonize
 for i in $(seq 60); do sudo grep -q SAMPLE-READY serial.log && break; sleep 5; done
-sudo tail -n 130 serial.log; sudo grep -q SAMPLE-READY serial.log
+sudo chown "$USER" serial.log; tail -n 130 serial.log; sudo grep -q SAMPLE-READY serial.log
 printf 'stop\ndump-guest-memory %s/sample.elf\nquit\n' "$out" | sudo socat -t 300 - UNIX-CONNECT:mon.sock
-sudo chown "$USER" sample.elf serial.log; ls -lh sample.elf
-grep -aq "^$rel" serial.log  # the VM really booted that kernel
+sudo chown "$USER" sample.elf; ls -lh sample.elf
+tr -d "\r" < serial.log | grep -aqx "$rel"  # the VM really booted that kernel
 rm -f disk.img; ls -lh symbols/linux

@@ -1,6 +1,8 @@
 #!/bin/bash
 # Runs inside the throwaway VM (cloud-init, as root)
-exec > /dev/ttyS0 2>&1
+# The login prompt resets the serial console and would cut this script off
+systemctl mask --now serial-getty@ttyS0
+exec > /var/log/sample.log 2>&1
 set -x
 cd /opt/sample
 apt-get update -q; apt-get install -yq python3-venv
@@ -25,4 +27,5 @@ $S /opt/v/bin/python gated_agent.py > /tmp/gated.log 2>&1 &
 $S /opt/v/bin/python mcp_agent.py > /tmp/mcp.log 2>&1 &
 sleep 25
 tail -n 30 /tmp/*.log; ls -l /etc/agent-was-here; ps axfo pid,ppid,args | grep -v '\]$' | tail -30; uname -r
-echo SAMPLE-"READY"
+cat /var/log/sample.log > /dev/ttyS0
+echo SAMPLE-"READY" > /dev/ttyS0
